@@ -5,7 +5,8 @@
 #   ./configure.sh hide org.videolan.vlc ...  hide apps from the grid (adds to the built-in list)
 #   ./configure.sh hide reset                 show them again
 #   ./configure.sh wallpaper ~/Pictures/x.jpg JPG or PNG, shown dimmed behind everything
-#   ./configure.sh wallpaper none             back to pitch black
+#   ./configure.sh wallpaper black            plain black, no photo
+#   ./configure.sh wallpaper none             back to the built-in nature photos (new one daily)
 #   ./configure.sh apps                       list installed package names
 # Files live in Glass's private folder and are written with run-as (works for debug builds).
 set -e
@@ -32,8 +33,10 @@ case "$1" in
     if [ "$1" = reset ] || [ -z "$1" ]; then remove $file; else printf '%s\n' "$@" > "$TMP"; put "$TMP" $file; fi
     reload ;;
   wallpaper)
-    "$TV" shell "run-as $PKG rm -f files/wallpaper.jpg files/wallpaper.png"
-    if [ "$2" != none ]; then
+    "$TV" shell "run-as $PKG rm -f files/wallpaper.jpg files/wallpaper.png files/wallpaper.off"
+    if [ "$2" = black ]; then
+      "$TV" shell "run-as $PKG touch files/wallpaper.off"
+    elif [ "$2" != none ]; then
       case "$2" in *.png|*.PNG) name=wallpaper.png ;; *) name=wallpaper.jpg ;; esac
       put "$2" $name
     fi

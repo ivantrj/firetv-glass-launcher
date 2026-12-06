@@ -1,0 +1,13 @@
+# Bundled backgrounds: Unsplash License (https://unsplash.com/license). file<TAB>photographer<TAB>photo id
+bg01.jpg	Sebastian Unrau	1448375240586-882707db888b
+bg02.jpg	Sam Ferrara	1506905925346-21bda4d32df4
+bg03.jpg	Dan Otis	1502252430442-aac78f397426
+bg04.jpg	Karl Köhler	1519931760384-a96fedd8dfa9
+bg05.jpg	Federica Galli	1508255139162-e1f7b7288ab7
+bg06.jpg	Michiel Ronde	1534106474077-f9e9c6f5a47c
+bg07.jpg	Ricardo Frantz	1531275090635-95f0974c3073
+bg08.jpg	Adam Edgerton	1495072667656-424d680e6299
+bg09.jpg	Luca Bravo	1473448912268-2022ce9509d8
+bg10.jpg	Lukasz Szmigiel	1445855743215-296f71d4b49c
+bg11.jpg	Simon Fitall	1517772426385-b95306f095d6
+bg12.jpg	Johannes Plenio	1523712999610-f77fbcfc3843

@@ -15,6 +15,13 @@
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
+    <View
+        android:id="@+id/scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/scrim"
+        android:visibility="gone" />
+
     <FrameLayout
         android:id="@+id/page"
         android:layout_width="match_parent"
@@ -91,6 +98,58 @@
             android:textColor="#F2FFFFFF"
             android:textSize="50sp" />
 
+        <!-- Weather, right-aligned with the dock and level with the big app name -->
+        <LinearLayout
+            android:id="@+id/weather"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="288dp"
+            android:layout_marginEnd="84dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <com.ivantrj.glasslauncher.WeatherIcon
+                android:id="@+id/weatherIcon"
+                android:layout_width="42dp"
+                android:layout_height="42dp" />
+
+            <TextView
+                android:id="@+id/weatherTemp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:includeFontPadding="false"
+                android:textColor="#F2FFFFFF"
+                android:textSize="44sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="14dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/weatherCondition"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/weatherRange"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxWidth="220dp"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textColor="#99FFFFFF"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </LinearLayout>
+
         <LinearLayout
             android:id="@+id/dockRow"
             android:layout_width="816dp"
@@ -113,6 +172,18 @@
             android:overScrollMode="never"
             android:paddingBottom="24dp"
             android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/photoCredit"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="523dp"
+            android:layout_marginEnd="66dp"
+            android:singleLine="true"
+            android:textColor="#73FFFFFF"
+            android:textSize="11sp"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/pills"
@@ -137,6 +208,12 @@
             <LinearLayout android:id="@+id/pillSettings" style="@style/Pill">
                 <ImageView style="@style/PillIcon" android:src="@drawable/ic_settings" />
                 <TextView style="@style/PillText" android:text="@string/settings" />
+            </LinearLayout>
+
+            <!-- Opens the stock Amazon launcher, for apps that won't start from here -->
+            <LinearLayout android:id="@+id/pillFireTv" style="@style/Pill">
+                <ImageView style="@style/PillIcon" android:src="@drawable/ic_tv" />
+                <TextView style="@style/PillText" android:text="@string/firetv" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

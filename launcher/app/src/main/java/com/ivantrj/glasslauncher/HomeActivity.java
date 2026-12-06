@@ -38,6 +38,9 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.File;
+import java.io.InputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
@@ -55,7 +58,7 @@ public class HomeActivity extends Activity {
 
     private static final int TOP = 0, DOCK = 1, GRID = 2;
     private static final int COLUMNS = 4;
-    private static final int PILL_INPUTS = 0, PILL_WIFI = 1, PILL_SETTINGS = 2;
+    private static final int PILL_INPUTS = 0, PILL_WIFI = 1, PILL_SETTINGS = 2, PILL_FIRETV = 3;
     private static final int NEUTRAL_GLOW = 0xFF8E8E9E;
 
     private View root, page, band, glow, pillRow;
@@ -65,6 +68,10 @@ public class HomeActivity extends Activity {
     private LinearLayout dockRow, inputsMenu;
     private RecyclerView grid;
     private ImageView wallpaper;
+    private View scrim, weatherBox;
+    private WeatherIcon weatherIcon;
+    private TextView weatherTemp, weatherCondition, weatherRange, photoCredit;
+    private boolean weatherLoading;
     private GridAdapter adapter;
 
     private final List<AppInfo> dockApps = new ArrayList<>();
@@ -84,7 +91,7 @@ public class HomeActivity extends Activity {
     private List<InputsMenu.Entry> menuEntries = new ArrayList<>();
 
     private boolean stopped = true;
-    private long wallpaperStamp = -1;
+    private String wallpaperStamp = "";
     private long loadedConfigStamp;
     private float density;
     private SharedPreferences prefs;
@@ -92,6 +99,8 @@ public class HomeActivity extends Activity {
     private ConnectivityManager connectivity;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    /** Separate thread for the network so a slow request never holds up image decoding. */
+    private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final DecelerateInterpolator ease = new DecelerateInterpolator(1.8f);
 
     // ---------------------------------------------------------------- lifecycle
@@ -117,8 +126,20 @@ public class HomeActivity extends Activity {
         grid = findViewById(R.id.grid);
         inputsMenu = findViewById(R.id.inputsMenu);
         wallpaper = findViewById(R.id.wallpaper);
+        scrim = findViewById(R.id.scrim);
+        weatherBox = findViewById(R.id.weather);
+        weatherIcon = findViewById(R.id.weatherIcon);
+        weatherTemp = findViewById(R.id.weatherTemp);
+        weatherCondition = findViewById(R.id.weatherCondition);
+        weatherRange = findViewById(R.id.weatherRange);
+        photoCredit = findViewById(R.id.photoCredit);
+        weatherTemp.setTypeface(Fonts.outfit(this, 200));
+        weatherCondition.setTypeface(Fonts.outfit(this, 400));
+        weatherRange.setTypeface(Fonts.outfit(this, 300));
+        photoCredit.setTypeface(Fonts.outfit(this, 300));
         pillRow = findViewById(R.id.pills);
-        pills = new View[] {findViewById(R.id.pillInputs), findViewById(R.id.pillWifi), findViewById(R.id.pillSettings)};
+        pills = new View[] {findViewById(R.id.pillInputs), findViewById(R.id.pillWifi),
+                findViewById(R.id.pillSettings), findViewById(R.id.pillFireTv)};
 
         greeting.setTypeface(Fonts.outfit(this, 300));
         ((TextClock) findViewById(R.id.clock)).setTypeface(Fonts.outfit(this, 120));
@@ -178,6 +199,7 @@ public class HomeActivity extends Activity {
         updateGreeting();
         updateWifi();
         loadWallpaper();
+        updateWeather();
         if (configStamp() != loadedConfigStamp) loadApps(); // dock.txt / hidden.txt edited
     }
 
@@ -187,6 +209,12 @@ public class HomeActivity extends Activity {
         stopped = true;
         unregisterReceiver(timeReceiver);
         connectivity.unregisterNetworkCallback(networkCallback);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        HomeButtonService.bypass = false;
     }
 
     @Override
@@ -205,6 +233,7 @@ public class HomeActivity extends Activity {
         super.onDestroy();
         unregisterReceiver(packageReceiver);
         io.shutdownNow();
+        net.shutdownNow();
     }
 
     /** Home pressed. From an app: keep the remembered focus. Already home: go back to the dock. */
@@ -213,7 +242,7 @@ public class HomeActivity extends Activity {
         super.onNewIntent(intent);
         if (intent.getBooleanExtra("reload", false)) { // sent by configure.sh
             loadApps();
-            wallpaperStamp = -1;
+            wallpaperStamp = "";
             loadWallpaper();
             return;
         }
@@ -367,11 +396,23 @@ public class HomeActivity extends Activity {
         if (zone == TOP) {
             if (topIdx == PILL_INPUTS) openMenu();
             else if (topIdx == PILL_WIFI) launch(new Intent(Settings.ACTION_WIFI_SETTINGS));
-            else launch(new Intent(Settings.ACTION_SETTINGS));
+            else if (topIdx == PILL_SETTINGS) launch(new Intent(Settings.ACTION_SETTINGS));
+            else openAmazonLauncher();
         } else {
             AppInfo app = focusedApp();
             if (app != null) launch(app.launchIntent);
         }
+    }
+
+    /**
+     * The stock launcher, for apps that only start properly from there. The Home
+     * redirect stands down until you open an app or come back to Glass.
+     */
+    private void openAmazonLauncher() {
+        HomeButtonService.bypass = true;
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .setPackage(HomeButtonService.AMAZON_LAUNCHER);
+        launch(home);
     }
 
     /** Menu button on a tile opens that app's system info page (force stop, clear cache...). */
@@ -390,6 +431,7 @@ public class HomeActivity extends Activity {
 
     private void launch(Intent intent) {
         try {
+            HomeButtonService.launchedAt = android.os.SystemClock.uptimeMillis();
             startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, "Can't open that here", Toast.LENGTH_SHORT).show();
@@ -469,6 +511,9 @@ public class HomeActivity extends Activity {
         // Full in the dock, dimmed under the top bar, gone once the page slides up
         float alpha = zone == DOCK ? 1f : zone == TOP ? 0.4f : 0f;
         glow.animate().alpha(zone == DOCK ? 1f : 0.5f).setDuration(animate ? 300 : 0).start();
+        float side = zone == GRID ? 0f : 1f; // weather and photo credit step aside for the app grid
+        weatherBox.animate().alpha(side).setDuration(animate ? 260 : 0).start();
+        photoCredit.animate().alpha(side).setDuration(animate ? 260 : 0).start();
         if (dockApps.isEmpty()) {
             dockTitle.setText("");
             return;
@@ -594,7 +639,12 @@ public class HomeActivity extends Activity {
     }
 
     private final ConnectivityManager.NetworkCallback networkCallback = new ConnectivityManager.NetworkCallback() {
-        @Override public void onAvailable(Network n) { main.post(HomeActivity.this::updateWifi); }
+        @Override public void onAvailable(Network n) {
+            main.post(() -> {
+                updateWifi();
+                updateWeather(); // fetches only if the cached reading is old, e.g. after boot
+            });
+        }
         @Override public void onLost(Network n) { main.post(HomeActivity.this::updateWifi); }
         @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) { main.post(HomeActivity.this::updateWifi); }
     };
@@ -622,37 +672,134 @@ public class HomeActivity extends Activity {
     }
 
     /** Optional wallpaper: wallpaper.jpg or wallpaper.png in the app's files dir (see configure.sh). */
+    /**
+     * Background, in order of preference:
+     *  1. a custom photo pushed with ./configure.sh wallpaper (wallpaper.jpg / .png);
+     *  2. plain black if wallpaper.off exists (./configure.sh wallpaper black);
+     *  3. one of the bundled Unsplash nature photos, a different one each day.
+     */
     private void loadWallpaper() {
         File file = null;
         for (String name : new String[] {"wallpaper.jpg", "wallpaper.png"}) {
             File f = new File(getFilesDir(), name);
             if (f.isFile()) { file = f; break; }
         }
-        long stamp = file == null ? 0 : file.lastModified() + file.length();
-        if (stamp == wallpaperStamp) return;
+        boolean off = file == null && new File(getFilesDir(), "wallpaper.off").exists();
+        String asset = null;
+        String stamp;
+        if (file != null) {
+            stamp = "file:" + file.lastModified() + ":" + file.length();
+        } else if (off) {
+            stamp = "off";
+        } else {
+            String[] photos = bundledPhotos();
+            if (photos.length > 0) asset = photos[Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % photos.length];
+            stamp = "asset:" + asset;
+        }
+        if (stamp.equals(wallpaperStamp)) return;
         wallpaperStamp = stamp;
-        if (file == null) {
+        if (file == null && asset == null) {
             wallpaper.setImageDrawable(null);
             wallpaper.setVisibility(View.GONE);
+            scrim.setVisibility(View.GONE);
+            photoCredit.setVisibility(View.GONE);
             return;
         }
-        String path = file.getAbsolutePath();
+        final String path = file == null ? null : file.getAbsolutePath();
+        final String assetName = asset;
+        final String credit = asset == null ? null : photoCredit(asset);
         int screenW = getResources().getDisplayMetrics().widthPixels;
         io.execute(() -> {
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(path, o);
-            o.inSampleSize = 1;
-            while (o.outWidth / (o.inSampleSize * 2) >= screenW) o.inSampleSize *= 2;
-            o.inJustDecodeBounds = false;
-            o.inPreferredConfig = Bitmap.Config.RGB_565; // half the memory, fine for a dimmed photo
-            Bitmap bmp = BitmapFactory.decodeFile(path, o);
+            Bitmap bmp = null;
+            try {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                decode(path, assetName, o);
+                o.inSampleSize = 1;
+                while (o.outWidth / (o.inSampleSize * 2) >= screenW) o.inSampleSize *= 2;
+                o.inJustDecodeBounds = false;
+                o.inPreferredConfig = Bitmap.Config.RGB_565; // half the memory, fine for a dimmed photo
+                bmp = decode(path, assetName, o);
+            } catch (Exception ignored) {
+            }
+            final Bitmap result = bmp;
             main.post(() -> {
-                wallpaper.setImageBitmap(bmp);
-                wallpaper.setColorFilter(Color.argb(115, 0, 0, 0), PorterDuff.Mode.SRC_ATOP);
-                wallpaper.setVisibility(bmp == null ? View.GONE : View.VISIBLE);
+                Bitmap old = null;
+                if (wallpaper.getDrawable() instanceof android.graphics.drawable.BitmapDrawable) {
+                    old = ((android.graphics.drawable.BitmapDrawable) wallpaper.getDrawable()).getBitmap();
+                }
+                wallpaper.setImageBitmap(result);
+                // Custom photos get the old uniform dim; bundled ones a lighter dim plus the gradient scrim
+                wallpaper.setColorFilter(Color.argb(assetName == null ? 115 : 60, 0, 0, 0), PorterDuff.Mode.SRC_ATOP);
+                wallpaper.setVisibility(result == null ? View.GONE : View.VISIBLE);
+                scrim.setVisibility(result == null ? View.GONE : View.VISIBLE);
+                if (credit != null && result != null) {
+                    photoCredit.setText(credit);
+                    photoCredit.setVisibility(View.VISIBLE);
+                } else {
+                    photoCredit.setVisibility(View.GONE);
+                }
+                if (old != null && old != result) old.recycle();
             });
         });
+    }
+
+    private Bitmap decode(String path, String asset, BitmapFactory.Options o) throws java.io.IOException {
+        if (path != null) return BitmapFactory.decodeFile(path, o);
+        try (InputStream in = getAssets().open("backgrounds/" + asset)) {
+            return BitmapFactory.decodeStream(in, null, o);
+        }
+    }
+
+    private String[] bundledPhotos() {
+        try {
+            List<String> out = new ArrayList<>();
+            for (String n : getAssets().list("backgrounds")) if (n.endsWith(".jpg")) out.add(n);
+            java.util.Collections.sort(out);
+            return out.toArray(new String[0]);
+        } catch (java.io.IOException e) {
+            return new String[0];
+        }
+    }
+
+    /** "Photo: Name / Unsplash" from backgrounds/credits.txt (file, photographer, photo id; tab separated). */
+    private String photoCredit(String asset) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(getAssets().open("backgrounds/credits.txt"), "UTF-8"))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                String[] f = line.split("\t");
+                if (f.length >= 2 && f[0].equals(asset)) return "Photo: " + f[1] + " / Unsplash";
+            }
+        } catch (java.io.IOException ignored) {
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- weather
+
+    /** Shows the cached reading straight away; refreshes in the background only when it's old. */
+    private void updateWeather() {
+        Weather cached = Weather.cached(prefs);
+        if (cached != null) showWeather(cached);
+        if ((cached != null && !cached.stale()) || weatherLoading || stopped) return;
+        weatherLoading = true;
+        net.execute(() -> {
+            Weather w = Weather.fetch(prefs);
+            main.post(() -> {
+                weatherLoading = false;
+                if (w != null) showWeather(w);
+            });
+        });
+    }
+
+    private void showWeather(Weather w) {
+        weatherIcon.setKind(w.icon());
+        weatherTemp.setText(w.temp + "°");
+        weatherCondition.setText(w.condition());
+        String range = "H " + w.high + "°  L " + w.low + "°";
+        if (!w.city.isEmpty()) range += "  ·  " + w.city;
+        weatherRange.setText(range);
+        weatherBox.setVisibility(View.VISIBLE);
     }
 
     // ---------------------------------------------------------------- helpers

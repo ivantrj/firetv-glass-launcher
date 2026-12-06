@@ -88,16 +88,24 @@ list. Updates can still arrive, and a Fire OS update may switch things back on. 
 
 ## The launcher
 
-[![Glass app grid](docs/grid.png)](docs/grid.png)
+[![Glass home screen](docs/home.png)](docs/home.png)
 
-- **Top bar:** clock, greeting, Inputs, Wi-Fi and Settings.
+- **Top bar:** clock, greeting, Inputs, Wi-Fi, Settings and **Fire TV** (see below).
+- **Weather** at the bottom right: now, today's high and low, in °C. The location comes from
+  your internet address (no permission or account needed). It refreshes at most every 30
+  minutes, and only when Glass comes to the front: no background polling. Data from
+  [Open-Meteo](https://open-meteo.com) and [GeoJS](https://www.geojs.io).
+- **Background:** 12 nature photos from [Unsplash](https://unsplash.com) are built in, a different
+  one each day, no internet needed. Credits are in
+  [`credits.txt`](launcher/app/src/main/assets/backgrounds/credits.txt), and the photographer
+  of the current one is shown in the corner.
 - **Dock:** your four favourite apps. The big title and the background glow follow the focused app.
 - **Grid:** every other app, alphabetical, 4 columns. Press Down from the dock.
 - **D-pad:** Up and Down always move exactly one row, and the ends of a row never jump elsewhere.
 - **Back** returns to the dock. **Home** while already on Glass does the same.
 - **Menu** (☰) on a tile opens that app's system page (force stop, clear cache, uninstall).
 - Remembers the last focused tile when you come back from an app.
-- Native Java + RecyclerView: about a 4 MB APK and 57 MB of RAM.
+- Native Java + RecyclerView: about a 10 MB APK (mostly the built-in photos) and about 90 MB of RAM with a photo background (57 MB without).
 
 ### Customise
 
@@ -112,7 +120,11 @@ All of these take effect immediately, no rebuild:
 ```
 
 ```bash
-./configure.sh wallpaper ~/Pictures/mountains.jpg   # scaled and dimmed; "none" for black
+./configure.sh wallpaper ~/Pictures/mountains.jpg   # your own photo, scaled and dimmed
+```
+
+```bash
+./configure.sh wallpaper black   # no photo; "none" goes back to the built-in daily photos
 ```
 
 ```bash
@@ -144,15 +156,22 @@ Everything, plus Home back to Amazon's launcher and Glass's Home-button service 
 Fire OS protects its launcher: `pm disable-user` is refused, and `cmd package set-home-activity`
 is accepted but ignored. So Glass includes a small accessibility service ("Glass Home button",
 switched on by `install.sh`). Whenever the Amazon launcher comes to the front (Home button,
-boot, an app exiting), it brings Glass straight back. It only listens to window events from
-the Amazon launcher's package; there's no polling.
+boot, an app exiting), it brings Glass straight back. It only reacts to window changes (which
+app is in front); there's no polling.
 
 Side effects:
 
 - The Amazon home screen flashes for about 0.4 s before Glass appears.
 - Fire OS doesn't pass remote key presses to accessibility services, so Home can't be caught earlier.
-- You can't reach the Amazon home screen while it's on. Turn it off with `./restore.sh`, or in
-  **Settings > Accessibility**.
+- To reach the Amazon home screen, pick **Fire TV** in Glass's top bar. Glass then leaves the
+  Amazon launcher alone until you open an app, come back to Glass, or the TV goes to sleep;
+  after that Home leads to Glass again. This is handy for anything Amazon's screen does that
+  Glass doesn't (its own rows, profiles, some app shortcuts). To come back straight away, open
+  the **Glass** tile in Amazon's app list, or press Home after opening any app.
+- Some Amazon apps (Appstore, profiles, Kids) are only shortcuts into the Amazon launcher.
+  Opened from Glass, they're treated the same way as the Fire TV button, so they're no longer
+  sent straight back to Glass.
+- To turn the redirect off completely, use `./restore.sh` or **Settings > Accessibility**.
 
 ### Why not `adb`
 
@@ -193,5 +212,7 @@ same for Android TV and Google TV sets.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The **Outfit** font is © The Outfit Project Authors, SIL Open
+MIT, see [LICENSE](LICENSE). The background photos are by the Unsplash photographers listed in
+[`credits.txt`](launcher/app/src/main/assets/backgrounds/credits.txt), used under the
+[Unsplash License](https://unsplash.com/license). The **Outfit** font is © The Outfit Project Authors, SIL Open
 Font License 1.1 ([`OFL.txt`](launcher/app/src/main/assets/fonts/OFL.txt)).
